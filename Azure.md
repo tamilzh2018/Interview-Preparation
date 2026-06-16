@@ -1,3 +1,790 @@
+### Suggested learning sequence (best for interviews and real projects)
+
+1. Azure Fundamentals
+2. Resource Groups
+3. Virtual Networks
+
+**Address Space:**
+In an Azure Virtual Network (VNet), the address space defines the private IP address range that can be used by resources within the VNet.
+**Example:** VNet Address Space: 10.0.0.0/16.This means the VNet can use IP addresses from 10.0.0.0 to 10.0.255.255.
+**Important Azure Notes**
+* You can assign multiple address spaces to a VNet.
+* Example: 10.0.0.0/16, 172.16.0.0/16
+* Azure reserves 5 IP addresses in every subnet: First 4 addresses & Last address
+* For a /24 subnet (256 addresses), only 251 addresses are available for resources.
+
+**Real-world analogy**
+
+Think of a VNet as an apartment building:
+* Address Space = the entire building's apartment number range.
+* Subnets = floors in the building.
+* Private IPs = individual apartment numbers assigned to tenants (VMs, services, etc.).
+* Without a VNet address space, Azure would not know what private IP range to allocate to resources in that network.
+
+4. Subnets
+* A subnet is a logical subdivision of an Azure VNet's address space. It allows network segmentation, security enforcement through NSGs, routing control through route tables, and organized deployment of resources. Resources receive private IP addresses from the subnet they are deployed into, and all subnets must be contained within the VNet address space without overlapping.
+
+5. NSGs
+### What is an NSG (Network Security Group)?
+
+An **Azure Network Security Group (NSG)** is a Layer 3/Layer 4 firewall that controls **inbound and outbound traffic** to Azure resources.
+
+It filters traffic based on:
+
+* Source IP address
+* Destination IP address
+* Port number
+* Protocol (TCP, UDP, ICMP, Any)
+* Direction (Inbound/Outbound)
+
+---
+
+### Where can an NSG be attached?
+
+An NSG can be associated with:
+
+1. **Subnet**
+2. **Network Interface (NIC)** of a VM
+
+text
+VNet
+│
+├─ Subnet
+│    └─ NSG
+│
+└─ VM
+      └─ NIC
+           └─ NSG
+
+
+If both subnet and NIC have NSGs, traffic must be allowed by **both**.
+
+---
+
+### How NSG Rules Work
+
+Each rule contains:
+
+| Property         | Example        |
+| ---------------- | -------------- |
+| Priority         | 100            |
+| Direction        | Inbound        |
+| Source           | Internet       |
+| Source Port      | *              |
+| Destination      | VirtualNetwork |
+| Destination Port | 443            |
+| Protocol         | TCP            |
+| Action           | Allow          |
+
+Example:
+
+text
+Allow Internet → Port 443
+
+
+---
+
+### Rule Priority
+
+Azure evaluates rules from **lowest number to highest number**.
+
+Example:
+
+| Priority | Rule        |
+| -------- | ----------- |
+| 100      | Allow HTTPS |
+| 200      | Allow SSH   |
+| 4096     | Deny All    |
+
+The first matching rule wins.
+
+---
+
+### Default NSG Rules
+
+Azure automatically adds default rules.
+
+#### Inbound
+
+| Priority | Rule                          | Action |
+| -------- | ----------------------------- | ------ |
+| 65000    | AllowVNetInBound              | Allow  |
+| 65001    | AllowAzureLoadBalancerInBound | Allow  |
+| 65500    | DenyAllInbound                | Deny   |
+
+#### Outbound
+
+| Priority | Rule                  | Action |
+| -------- | --------------------- | ------ |
+| 65000    | AllowVNetOutBound     | Allow  |
+| 65001    | AllowInternetOutBound | Allow  |
+| 65500    | DenyAllOutBound       | Deny   |
+
+---
+
+### Example: Web Server
+
+Suppose a VM hosts a website.
+
+Inbound NSG rules:
+
+| Priority | Source   | Port | Action |
+| -------- | -------- | ---- | ------ |
+| 100      | Internet | 80   | Allow  |
+| 110      | Internet | 443  | Allow  |
+| 65500    | Any      | Any  | Deny   |
+
+Result:
+
+* HTTP allowed
+* HTTPS allowed
+* Everything else blocked
+
+---
+
+### Stateful Behavior
+
+NSGs are **stateful**.
+
+Example:
+
+text
+Client → VM (TCP 443)
+
+
+If inbound traffic is allowed:
+
+* Return traffic is automatically allowed.
+* No separate outbound rule is required for the response.
+
+Similarly, if outbound traffic is allowed, the return traffic is automatically permitted.
+
+---
+
+### Service Tags
+
+Instead of specifying IP ranges, you can use service tags.
+
+Examples:
+
+* `VirtualNetwork`
+* `Internet`
+* `AzureLoadBalancer`
+* `Storage`
+* `Sql`
+* `KeyVault`
+
+Example:
+
+text
+Source: VirtualNetwork
+Destination: Storage
+Port: 443
+Action: Allow
+
+
+Azure automatically maintains the IP ranges behind the tag.
+
+---
+
+### Application Security Groups (ASGs)
+
+ASGs allow rules based on groups of VMs rather than IP addresses.
+
+Example:
+
+text
+WebASG → AppASG → Allow TCP 8080
+
+
+This simplifies management when VM IPs change.
+
+---
+
+### NSG Processing Order
+
+For inbound traffic:
+
+text
+Internet
+   ↓
+Subnet NSG
+   ↓
+NIC NSG
+   ↓
+VM
+
+
+For outbound traffic:
+
+text
+VM
+   ↓
+NIC NSG
+   ↓
+Subnet NSG
+   ↓
+Internet
+
+
+Traffic must be allowed at every stage.
+
+---
+
+### Interview Answer
+
+> An Azure Network Security Group (NSG) is a stateful Layer 3/Layer 4 packet-filtering firewall that controls inbound and outbound traffic using rules based on source, destination, port, protocol, and direction. It can be associated with subnets or NICs, supports service tags and application security groups, and processes rules in priority order where the first matching rule is applied. Azure also provides default allow and deny rules.
+
+6. Load Balancer
+### What is Azure Load Balancer?
+
+**Azure Load Balancer** is a Layer 4 (Transport Layer) load balancer that distributes incoming or outgoing **TCP and UDP traffic** across multiple backend resources such as VMs or VM Scale Sets.
+
+It helps:
+
+* Improve availability
+* Increase scalability
+* Prevent a single server from becoming overloaded
+
+---
+
+### How it works
+
+text
+Users
+   │
+   ▼
+Public IP
+   │
+   ▼
+Azure Load Balancer
+   │
+ ┌─┴─┐
+ ▼   ▼
+VM1 VM2
+
+
+Requests arriving at the Load Balancer are distributed across the backend servers according to load-balancing rules.
+
+---
+
+### Components of Azure Load Balancer
+
+#### 1. Frontend IP Configuration
+
+The IP address clients connect to.
+
+Can be:
+
+* Public IP
+* Private IP
+
+Example:
+
+text
+Frontend IP: 20.x.x.x
+
+
+---
+
+#### 2. Backend Pool
+
+The set of servers that receive traffic.
+
+Example:
+
+text
+Backend Pool
+├─ VM1
+├─ VM2
+└─ VM3
+
+
+---
+
+#### 3. Health Probe
+
+Checks whether backend instances are healthy.
+
+Example:
+
+text
+TCP Port 80
+
+
+If a VM fails the probe, Azure stops sending traffic to it.
+
+text
+VM1 ✓ Healthy
+VM2 ✗ Unhealthy
+
+
+Traffic goes only to VM1.
+
+---
+
+#### 4. Load Balancing Rules
+
+Define:
+
+* Frontend IP
+* Backend pool
+* Protocol
+* Port mapping
+
+Example:
+
+| Frontend Port | Backend Port | Protocol |
+| ------------- | ------------ | -------- |
+| 80            | 80           | TCP      |
+
+Traffic to port 80 is distributed to backend VMs on port 80.
+
+---
+
+### Types of Azure Load Balancer
+
+#### Public Load Balancer
+
+Internet-facing.
+
+text
+Internet
+   │
+   ▼
+Public Load Balancer
+   │
+ ┌─┴─┐
+ ▼   ▼
+VM1 VM2
+
+
+Used for:
+
+* Websites
+* APIs
+* Public applications
+
+---
+
+#### Internal Load Balancer (ILB)
+
+Private IP only.
+
+text
+App Tier
+   │
+   ▼
+Internal Load Balancer
+   │
+ ┌─┴─┐
+ ▼   ▼
+DB1 DB2
+
+
+Used for:
+
+* Internal applications
+* Database tiers
+* Private services
+
+---
+
+### Load Balancer SKUs
+
+#### Basic Load Balancer
+
+* Legacy SKU
+* Limited features
+* No Availability Zone support
+* Not recommended for new deployments
+
+#### Standard Load Balancer
+
+* Recommended
+* Better scalability
+* Availability Zone support
+* Secure by default
+* Supports larger backend pools
+
+---
+
+### Inbound vs Outbound
+
+#### Inbound Load Balancing
+
+text
+Users
+  ↓
+Load Balancer
+  ↓
+VMs
+
+
+Distributes incoming requests.
+
+#### Outbound Connectivity
+
+Can also provide outbound internet access for backend resources using outbound rules.
+
+text
+VMs
+  ↓
+Load Balancer
+  ↓
+Internet
+
+
+---
+
+### Load Balancer vs Application Gateway
+
+| Feature     | Load Balancer           | Application Gateway  |
+| ----------- | ----------------------- | -------------------- |
+| OSI Layer   | Layer 4                 | Layer 7              |
+| Protocols   | TCP/UDP                 | HTTP/HTTPS/WebSocket |
+| SSL Offload | No                      | Yes                  |
+| URL Routing | No                      | Yes                  |
+| WAF         | No                      | Yes                  |
+| Use Case    | Generic network traffic | Web applications     |
+
+Example:
+
+* Database traffic → Load Balancer
+* Web application with path-based routing → Application Gateway
+
+---
+
+### Session Persistence
+
+Azure Load Balancer can maintain client affinity using:
+
+* None (default)
+* Client IP
+* Client IP and Protocol
+
+Useful when a client should continue reaching the same backend server.
+
+---
+
+### Common Architecture
+
+text
+Internet
+    │
+    ▼
+Public IP
+    │
+    ▼
+Azure Load Balancer
+    │
+ ┌──┴──┐
+ ▼     ▼
+VM1   VM2
+(Web) (Web)
+
+
+If VM1 fails health probes, traffic automatically goes to VM2.
+
+---
+
+### Interview Answer
+
+> Azure Load Balancer is a Layer 4 load-balancing service that distributes TCP and UDP traffic across healthy backend resources. It uses frontend IP configurations, backend pools, health probes, and load-balancing rules to route traffic. It supports both public and internal load balancing and is commonly used to provide high availability and scalability for applications running on Azure VMs or VM Scale Sets. Standard Load Balancer is the recommended SKU for production workloads.
+
+7. Application Gateway
+8. Virtual Machines
+9. Storage Accounts
+# 10. Microsoft Entra ID (Azure AD)
+
+Microsoft Entra ID
+
+### What it is
+
+**Microsoft Entra ID** is Azure’s cloud-based **identity and authentication service**.
+
+It manages:
+
+* Users
+* Groups
+* Applications
+* Authentication (sign-in)
+* Single Sign-On (SSO)
+
+---
+
+### Key features
+
+* User authentication (username/password, MFA)
+* Single Sign-On (SSO) for apps
+* Conditional Access (security policies)
+* Device identity (Azure AD joined devices)
+* App registrations (service principals)
+
+---
+
+### Example
+
+User logs into Azure Portal:
+
+1. Entra ID verifies identity
+2. Issues token
+3. Token is used to access Azure resources
+
+---
+
+# 11. RBAC (Role-Based Access Control)
+
+Azure Role-Based Access Control
+
+### What it is
+
+RBAC controls **what a user can do** in Azure after they are authenticated by Entra ID.
+
+---
+
+### Key concept
+
+RBAC = Who can do what on which resource
+
+---
+
+### Components
+
+1. **Security Principal**
+
+   * User / Group / Service Principal
+2. **Role**
+
+   * Owner
+   * Contributor
+   * Reader
+3. **Scope**
+
+   * Management Group
+   * Subscription
+   * Resource Group
+   * Resource
+
+---
+
+### Example
+
+text id="rbac1"
+User: Dev1
+Role: Contributor
+Scope: Resource Group (Prod-RG)
+
+
+Dev1 can manage resources inside that RG but cannot delete subscription.
+
+---
+
+### Important
+
+* Entra ID = Authentication (who are you?)
+* RBAC = Authorization (what can you do?)
+
+---
+
+# 12. Azure Monitor
+
+Azure Monitor
+
+### What it is
+
+Azure Monitor collects and analyzes:
+
+* Metrics (performance data)
+* Logs (detailed events)
+* Diagnostics data
+
+---
+
+### Key components
+
+#### 1. Metrics
+
+* CPU usage
+* Memory usage
+* Network traffic
+
+#### 2. Logs
+
+Stored in:
+Log Analytics
+
+Used for:
+
+* Querying logs (KQL)
+* Troubleshooting
+
+---
+
+### 3. Alerts
+
+Triggers actions when thresholds are met.
+
+Example:
+
+text id="alert1"
+CPU > 90% for 5 minutes → send email
+
+
+---
+
+### 4. Application Insights
+
+Monitors applications:
+
+* Request rates
+* Failures
+* Performance latency
+
+---
+
+### Example flow
+
+text id="mon1"
+VM → Metrics → Azure Monitor → Alert → Email/Action
+
+
+---
+
+13. Azure SQL
+14. AKS
+# 15. Azure Firewall
+
+Azure Firewall
+
+### What it is
+
+A **fully managed, stateful firewall** that protects Azure networks.
+
+Unlike NSG (simple filtering), Azure Firewall provides:
+
+* Centralized traffic control
+* Advanced filtering
+* Logging and analytics
+
+---
+
+### Key features
+
+* Application filtering (FQDNs like `*.google.com`)
+* Network filtering (IP, port, protocol)
+* Threat intelligence filtering
+* Central logging
+
+---
+
+### Deployment
+
+text id="fw1"
+VNet
+ ├─ Subnets
+ └─ Azure Firewall (central inspection point)
+
+
+---
+
+### Use case
+
+Force all outbound traffic through firewall:
+
+text id="fw2"
+VM → Firewall → Internet
+
+
+---
+
+### Firewall vs NSG
+
+| Feature      | NSG        | Azure Firewall |
+| ------------ | ---------- | -------------- |
+| Scope        | Subnet/NIC | Central VNet   |
+| Layer        | L3/L4      | L3/L4 + L7     |
+| Intelligence | No         | Yes            |
+| Logging      | Limited    | Advanced       |
+
+---
+# 16. VPN Gateway
+
+Azure VPN Gateway
+
+### What it is
+
+VPN Gateway enables **secure encrypted connectivity** between:
+
+* On-premises networks
+* Azure VNets
+* Other cloud networks
+
+---
+
+### Types of VPN
+
+#### 1. Site-to-Site (S2S)
+
+Connects on-prem network to Azure.
+
+text id="vpn1"
+On-Prem DC
+   │ (IPSec VPN)
+   ▼
+Azure VPN Gateway
+   │
+Azure VNet
+
+
+---
+
+#### 2. Point-to-Site (P2S)
+
+Individual user connects to Azure.
+
+text id="vpn2"
+Laptop
+  │ VPN Client
+  ▼
+Azure VPN Gateway
+  ▼
+Azure VNet
+
+
+---
+
+#### 3. VNet-to-VNet
+
+Connects two Azure VNets.
+
+---
+
+### Key components
+
+* VPN Gateway (Azure side)
+* Local Network Gateway (on-prem definition)
+* Public IP
+* IPSec/IKE tunnels
+
+---
+
+### Gateway types
+
+* Route-based (recommended)
+* Policy-based (legacy)
+
+---
+
+### Use cases
+
+* Hybrid cloud connectivity
+* Secure remote access
+* Multi-region VNet connectivity
+
+---
+17. Bicep/Terraform
+
 
 # Phase 0 — Cloud Foundations
 
@@ -469,9 +1256,9 @@ Automation: Combine with Operators for lifecycle management.
   - Adds or removes Pods to match the target utilization.  
 - **Use case**: Handling variable traffic loads (e.g., scaling web servers during peak hours).Works well for stateless apps and web services.  
 - **Example**:  
-  ```bash
+  bash
   kubectl autoscale deployment myapp --cpu-percent=70 --min=2 --max=10
-  ```
+  
 ## 📈 Vertical Pod Autoscaler (VPA)
 - **Purpose**: Adjusts CPU and memory **requests/limits** of Pods automatically.  
 - **How it works**:  
